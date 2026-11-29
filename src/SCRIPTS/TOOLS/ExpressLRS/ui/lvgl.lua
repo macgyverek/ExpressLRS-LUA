@@ -11,6 +11,12 @@ local session = deps.session
 local crsf = deps.crsf
 local VERSION = deps.VERSION
 
+-- Compact landscape layout for the 480x272 display used by the Horus X10S.
+-- Follow the active EdgeTX control height in both Normal and Compact UI.
+local COMPACT_LAYOUT = LCD_W == 480 and LCD_H == 272
+local FOLDER_HEIGHT = math.floor(lvgl.UI_ELEMENT_HEIGHT * (COMPACT_LAYOUT and 1.25 or 2))
+local PARAM_GAP = COMPACT_LAYOUT and lvgl.PAD_SMALL or lvgl.PAD_MEDIUM
+
 local Dialogs = loadScript("/SCRIPTS/ELRS/ui/lvgl/dialogs.lua")()
 
 local UI = {
@@ -477,8 +483,9 @@ function UI.isBooleanField(field)
 end
 
 local IS_NARROW = LCD_W < 400
-local LABEL_PCT = lvgl.PERCENT_SIZE + (IS_NARROW and 42 or 50)
-local VALUE_PCT = lvgl.PERCENT_SIZE + (IS_NARROW and 58 or 50)
+local LABEL_WIDTH = IS_NARROW and 42 or (COMPACT_LAYOUT and 45 or 50)
+local LABEL_PCT = lvgl.PERCENT_SIZE + LABEL_WIDTH
+local VALUE_PCT = lvgl.PERCENT_SIZE + (100 - LABEL_WIDTH)
 
 function UI.createToggleRow(pg, field)
   pg:setting({
@@ -492,7 +499,7 @@ function UI.createToggleRow(pg, field)
         type = lvgl.BOX,
         x = LABEL_PCT,
         flexFlow = lvgl.FLOW_ROW,
-        flexPad = lvgl.PAD_MEDIUM,
+        flexPad = PARAM_GAP,
         align = LEFT,
         children = {
           {
@@ -552,7 +559,7 @@ function UI.createChoiceRow(pg, field)
   local valueBox = setting:box({
     x = LABEL_PCT,
     flexFlow = lvgl.FLOW_ROW,
-    flexPad = lvgl.PAD_MEDIUM,
+    flexPad = PARAM_GAP,
     align = LEFT,
   })
 
@@ -625,7 +632,7 @@ function UI.createNumberRow(pg, field)
         type = lvgl.BOX,
         x = LABEL_PCT,
         flexFlow = lvgl.FLOW_ROW,
-        flexPad = lvgl.PAD_MEDIUM,
+        flexPad = PARAM_GAP,
         align = LEFT,
         children = {
           numberEdit,
@@ -720,7 +727,7 @@ function UI.createFolderWidget(pg, field, width)
       return not field.hidden
     end,
     w = width or (lvgl.PERCENT_SIZE + 100),
-    h = lvgl.UI_ELEMENT_HEIGHT * 2,
+    h = FOLDER_HEIGHT,
     press = function()
       UI.openFolder(field.id, field.name)
     end,
@@ -893,7 +900,7 @@ function UI.build()
       wrapper:button({
         text = "Other Devices",
         w = lvgl.PERCENT_SIZE + 100,
-        h = lvgl.UI_ELEMENT_HEIGHT * 2,
+        h = FOLDER_HEIGHT,
         press = function()
           UI.openFolder(Navigation.FOLDER_OTHER_DEVICES, "Other Devices")
         end,
