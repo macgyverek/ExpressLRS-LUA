@@ -1,3 +1,4 @@
+-- X10S compact spacing v5: explicit 28px rows, 24px controls.
 ---- #########################################################################
 ---- # LVGL UI: Color LCD rendering, dialogs, command pages               #
 ---- # For color LCD radios with EdgeTX 2.12.1+ LVGL support              #
@@ -14,8 +15,14 @@ local VERSION = deps.VERSION
 -- Compact landscape layout for the 480x272 display used by the Horus X10S.
 -- Follow the active EdgeTX control height in both Normal and Compact UI.
 local COMPACT_LAYOUT = LCD_W == 480 and LCD_H == 272
-local FOLDER_HEIGHT = math.floor(lvgl.UI_ELEMENT_HEIGHT * (COMPACT_LAYOUT and 1.25 or 2))
-local PARAM_GAP = COMPACT_LAYOUT and lvgl.PAD_SMALL or lvgl.PAD_MEDIUM
+local FOLDER_HEIGHT = COMPACT_LAYOUT and 26 or math.floor(lvgl.UI_ELEMENT_HEIGHT * 2)
+local PARAM_GAP = COMPACT_LAYOUT and 2 or lvgl.PAD_MEDIUM
+local ROW_GAP = COMPACT_LAYOUT and 1 or lvgl.PAD_OUTLINE
+-- Nested flex boxes otherwise add PAD_OUTLINE above and below each control.
+local VALUE_PADDING = COMPACT_LAYOUT and
+  { top = 0, bottom = 0, left = lvgl.PAD_OUTLINE, right = lvgl.PAD_OUTLINE } or lvgl.PAD_OUTLINE
+local FOLDER_PADDING = COMPACT_LAYOUT and
+  { top = 1, bottom = 1, left = lvgl.PAD_OUTLINE, right = lvgl.PAD_OUTLINE } or lvgl.PAD_OUTLINE
 
 local Dialogs = loadScript("/SCRIPTS/ELRS/ui/lvgl/dialogs.lua")()
 
@@ -487,7 +494,70 @@ local LABEL_WIDTH = IS_NARROW and 42 or (COMPACT_LAYOUT and 45 or 50)
 local LABEL_PCT = lvgl.PERCENT_SIZE + LABEL_WIDTH
 local VALUE_PCT = lvgl.PERCENT_SIZE + (100 - LABEL_WIDTH)
 
+-- Explicit control geometry for X10S. Do not derive it from the exported
+-- UI_ELEMENT_HEIGHT constant: it can differ from the active Compact styles.
+local CONTROL_HEIGHT = 24
+local SETTING_HEIGHT = 28
+
+local function compactSetting(pg, field, kind)
+  local choiceWidget
+  local valuesRef = field.valuesRev
+  local row = pg:box({
+    w = lvgl.PERCENT_SIZE + 100, h = SETTING_HEIGHT, borderPad = 0,
+    visible = function()
+      if field.hidden then return false end
+      if choiceWidget and valuesRef ~= field.valuesRev then
+        valuesRef = field.valuesRev
+        choiceWidget:set({ values = field.values or {} })
+      end
+      return true
+    end,
+  })
+  row:label({ x = 0, w = LABEL_PCT, text = field.name, align = LEFT + VCENTER })
+  local valueBox = row:box({
+    x = LABEL_PCT, y = 2, w = VALUE_PCT, h = CONTROL_HEIGHT,
+    flexFlow = lvgl.FLOW_ROW, flexPad = 2, borderPad = 0, align = LEFT + VCENTER,
+  })
+  local active = function() return not field.disabled end
+  local write = function(val)
+    field.value = val
+    session:writeField(field)
+  end
+  if kind == "choice" then
+    choiceWidget = valueBox:choice({
+      h = CONTROL_HEIGHT, title = field.name, values = field.values or {},
+      filter = function(index) return (field.values and field.values[index] or "") ~= "" end,
+      get = function() return (field.value or 0) + 1 end,
+      set = function(val) write(val - 1) end, active = active,
+    })
+  elseif kind == "toggle" then
+    valueBox:toggle({ get = function() return field.value or 0 end,
+      set = write, active = active })
+  elseif kind == "number" then
+    local isFloat = field.type == crsf.CONST.FIELD_FLOAT
+    valueBox:numberEdit({
+      h = CONTROL_HEIGHT, min = field.min or 0, max = field.max or 255,
+      get = function() return field.value or 0 end,
+      set = function(val) field.value = val end, edited = write,
+      display = function(val)
+        if isFloat then return string.format(field.fmt or "%.0f", val / (field.prec or 1)) end
+        return tostring(val)
+      end, active = active,
+    })
+  elseif kind == "string" then
+    valueBox:textEdit({ h = CONTROL_HEIGHT, w = lvgl.PERCENT_SIZE + 100,
+      value = field.value or "", length = math.min(math.max(field.maxlen or 32, 32), 128),
+      set = write, active = active })
+  else
+    valueBox:label({ text = function() return field.value or "" end })
+  end
+  if kind ~= "info" and kind ~= "string" and field.unit and field.unit ~= "" then
+    valueBox:label({ text = function() return field.unit or "" end })
+  end
+end
+
 function UI.createToggleRow(pg, field)
+  if COMPACT_LAYOUT then return compactSetting(pg, field, "toggle") end
   pg:setting({
     w = lvgl.PERCENT_SIZE + 100,
     title = field.name,
@@ -500,6 +570,7 @@ function UI.createToggleRow(pg, field)
         x = LABEL_PCT,
         flexFlow = lvgl.FLOW_ROW,
         flexPad = PARAM_GAP,
+        borderPad = VALUE_PADDING,
         align = LEFT,
         children = {
           {
@@ -535,6 +606,7 @@ function UI.createToggleRow(pg, field)
 end
 
 function UI.createChoiceRow(pg, field)
+  if COMPACT_LAYOUT then return compactSetting(pg, field, "choice") end
   local valuesRef = field.valuesRev
   local choiceWidget
 
@@ -560,6 +632,7 @@ function UI.createChoiceRow(pg, field)
     x = LABEL_PCT,
     flexFlow = lvgl.FLOW_ROW,
     flexPad = PARAM_GAP,
+        borderPad = VALUE_PADDING,
     align = LEFT,
   })
 
@@ -599,6 +672,7 @@ function UI.createChoiceRow(pg, field)
 end
 
 function UI.createNumberRow(pg, field)
+  if COMPACT_LAYOUT then return compactSetting(pg, field, "number") end
   local isFloat = field.type == crsf.CONST.FIELD_FLOAT
   local numberEdit = {
     type = lvgl.NUMBER_EDIT,
@@ -633,6 +707,7 @@ function UI.createNumberRow(pg, field)
         x = LABEL_PCT,
         flexFlow = lvgl.FLOW_ROW,
         flexPad = PARAM_GAP,
+        borderPad = VALUE_PADDING,
         align = LEFT,
         children = {
           numberEdit,
@@ -668,6 +743,7 @@ function UI.createNumberRow(pg, field)
 end
 
 function UI.createInfoRow(pg, field)
+  if COMPACT_LAYOUT then return compactSetting(pg, field, "info") end
   pg:build({
     {
       type = lvgl.SETTING,
@@ -690,6 +766,7 @@ function UI.createInfoRow(pg, field)
 end
 
 function UI.createStringRow(pg, field)
+  if COMPACT_LAYOUT then return compactSetting(pg, field, "string") end
   pg:build({
     {
       type = lvgl.SETTING,
@@ -739,7 +816,7 @@ function UI.createCommandWidget(pg, field)
     w = lvgl.PERCENT_SIZE + 100,
     flexFlow = lvgl.FLOW_COLUMN,
     align = CENTER,
-    borderPad = { top = lvgl.PAD_TINY, bottom = lvgl.PAD_TINY },
+    borderPad = COMPACT_LAYOUT and 0 or { top = lvgl.PAD_TINY, bottom = lvgl.PAD_TINY },
     visible = function()
       return not field.hidden
     end,
@@ -749,6 +826,7 @@ function UI.createCommandWidget(pg, field)
       return field.name or ""
     end,
     w = lvgl.PERCENT_SIZE + 99,
+    h = COMPACT_LAYOUT and CONTROL_HEIGHT or nil,
     press = function()
       session:execCommand(field)
     end,
@@ -809,7 +887,8 @@ function UI.build()
   local fieldContainer = UI.currentPage:box({
     w = lvgl.PERCENT_SIZE + 100,
     flexFlow = lvgl.FLOW_COLUMN,
-    flexPad = lvgl.PAD_OUTLINE,
+    flexPad = ROW_GAP,
+    borderPad = COMPACT_LAYOUT and { top = 2, bottom = 2, left = lvgl.PAD_OUTLINE, right = lvgl.PAD_OUTLINE } or lvgl.PAD_OUTLINE,
   })
 
   local currentFolder = Navigation.getCurrent()
@@ -865,7 +944,7 @@ function UI.build()
           for j = 1, #folderBatch, FOLDERS_PER_ROW do
             local rowContainer = fieldContainer:box({
               w = lvgl.PERCENT_SIZE + 100,
-              borderPad = lvgl.PAD_OUTLINE,
+              borderPad = FOLDER_PADDING,
               flexFlow = lvgl.FLOW_ROW,
               flexPad = lvgl.PAD_SMALL,
               align = CENTER,
@@ -910,7 +989,7 @@ function UI.build()
 
   fieldContainer:rectangle({
     w = lvgl.PERCENT_SIZE + 100,
-    h = lvgl.PAD_SMALL,
+    h = COMPACT_LAYOUT and 1 or lvgl.PAD_SMALL,
     thickness = 0,
   })
 
